@@ -253,6 +253,13 @@ inline float soft_feedback(float x) {
     return std::copysign(y, x);
 }
 
+// The original's P1Level, P2Level and DryLevel knobs (mapper 0x254f0, mode 9, range 0..2).
+// The factor 2 makes up for the linear pan law's 0.5 at centre: full volume there is unity.
+inline float volume_gain(float knob) {
+    const float k = std::max(0.0f, std::min(1.0f, knob));
+    return mul(mul(k, k), 2.0f);
+}
+
 } // namespace engine_detail
 
 class PolarEngine {
@@ -593,7 +600,9 @@ inline void PolarEngine::processBlock(const float* input_left, const float* inpu
     // bipolar pan is converted to the original0..1 interval before that law.
     const float pan1 = clamp(mul(add(add(p.pan_1, mul(p.pan_lfo, lfo)), 1.0f), 0.5f), 0.0f, 1.0f);
     const float pan2 = clamp(mul(add(add(p.pan_2, mul(p.pan_lfo, lfo)), 1.0f), 0.5f), 0.0f, 1.0f);
-    const float level1 = clamp(p.level_1, 0.0f, 1.0f), level2 = clamp(p.level_2, 0.0f, 1.0f);
+    const float level1 = volume_gain(p.level_1), level2 = volume_gain(p.level_2);
+    // Dry has the same pan law in the original; with no Dry Pan here it sits at centre.
+    const float dry_gain = mul(volume_gain(p.dry), 0.5f);
     Block voice1_left, voice1_right, voice2_left{}, voice2_right{}, dry_gain_left, dry_gain_right;
     gain_controls_[voice1_left_gain].gain(tick, mul(sub(1.0f, pan1), level1),
                                          pitch_output_[0].data(), voice1_left.data());
@@ -605,10 +614,8 @@ inline void PolarEngine::processBlock(const float* input_left, const float* inpu
         gain_controls_[voice2_right_gain].gain(tick, mul(level2, pan2),
                                               p2_right.data(), voice2_right.data());
     }
-    gain_controls_[dry_left_gain].gain(tick, clamp(p.dry, 0.0f, 1.0f),
-                                      dry_left.data(), dry_gain_left.data());
-    gain_controls_[dry_right_gain].gain(tick, clamp(p.dry, 0.0f, 1.0f),
-                                       dry_right.data(), dry_gain_right.data());
+    gain_controls_[dry_left_gain].gain(tick, dry_gain, dry_left.data(), dry_gain_left.data());
+    gain_controls_[dry_right_gain].gain(tick, dry_gain, dry_right.data(), dry_gain_right.data());
     Block mixed_left, mixed_right;
     const float env_amount = clamp(p.env_to_amp, 0.0f, 1.0f);
     for (std::size_t i = 0; i < block_size; ++i) {

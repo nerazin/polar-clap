@@ -4,6 +4,7 @@
 //  - GUI edits reach the host as gesture begin/value/end from flush() and process()
 //  - host modulation routing (post-smoother offsets, stepped rounding, clamping)
 //  - host transport tempo drives the LFO
+//  - volume law of both shifters and dry, and the levels of projects saved by older versions
 //  - MIDI keys: mono priority, envelope gating, keyboard pitch, pitch wheel/bend, state v1
 //  - text formatting / parsing special cases
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <vector>
 
 #include "plugin.hpp"
@@ -236,7 +238,37 @@ int main() {
         printf("modulation routing: ok\n");
     }
 
-    // ---- 2c. keyboard: mono key priority, envelope gate, keyboard pitch, wheel, bend, state v1
+    // ---- 2b'. volumes: gain 2k^2 through the linear pan, so full volume at centre is unity, like dry
+    {
+        // A renderer that copies the input makes the measured gain the mixer's alone.
+        auto gains = [](float level1, float level2, float dry, float pan, float* left, float* right) {
+            polar_recovered::PolarEngine e(48000);
+            float in[64], oL[64], oR[64];
+            for (float& s : in) s = 0.25f;
+            e.setPitchRenderer([&in](const polar_recovered::PolarEngine::PitchRequest&, polar_recovered::PolarEngine::PitchOutput& out) {
+                for (auto& channel : out) std::copy_n(in, 64, channel.begin());
+            });
+            auto& p = e.parameters();
+            p.algorithm = 0; p.enable_2 = level2 > 0; p.level_1 = level1; p.level_2 = level2; p.dry = dry; p.pan_1 = p.pan_2 = pan;
+            for (int b = 0; b < 400; ++b) e.processBlock(in, in, oL, oR);
+            *left = oL[63] / 0.25f; *right = oR[63] / 0.25f;
+        };
+        const struct { float l1, l2, dry, pan, left, right; } cases[] = {
+            {1, 0, 0, 0, 1, 1},           {0.5f, 0, 0, 0, 0.25f, 0.25f}, {0, 1, 0, 0, 1, 1},
+            {0, 0, 1, 0, 1, 1},           {0, 0, 0.5f, 0, 0.25f, 0.25f}, {1, 0, 0, -1, 2, 0},
+            {1, 0, 0, 1, 0, 2},           {1, 1, 0, 0, 2, 2},            {0, 0, 0, 0, 0, 0}, {0, 0, 1, -1, 1, 1}};
+        for (const auto& c : cases) {
+            float l = -1, r = -1;
+            gains(c.l1, c.l2, c.dry, c.pan, &l, &r);
+            if (std::fabs(l - c.left) > 1e-5f || std::fabs(r - c.right) > 1e-5f) {
+                printf("  level1 %g level2 %g dry %g pan %g: got %g / %g, want %g / %g\n", c.l1, c.l2, c.dry, c.pan, l, r, c.left, c.right);
+                fail("volume law");
+            }
+        }
+        printf("volumes: ok\n");
+    }
+
+    // ---- 2c. keyboard: mono key priority, envelope gate, keyboard pitch, wheel, bend, saved state versions
     {
         polar_recovered::MonoKeyboard kb;
         kb.noteOn(60); kb.noteOn(67); kb.noteOn(64);
@@ -337,6 +369,33 @@ int main() {
         if (!near(pl->uiBase(polar_clap::P_LFO_RATE), 0.2195f)) fail("v1 0.3 Hz -> rate knob");
         if (!near(pl->uiBase(polar_clap::P_ATTACK), 0.1878f) || !near(pl->uiBase(polar_clap::P_SUSTAIN), 0.8879f)) fail("v1 envelope");
         if (pl->uiBase(polar_clap::P_PITCH_1) != 5.f) fail("v1 unchanged parameter");
+
+        // State versions 1 and 2 stored linear volumes: they load at the same level. Version 3 is as saved.
+        const struct { const char* text; float level1, level2, dry; } levels[] = {
+            {"polar-clap-state 1\nlevel_1 1\nlevel_2 0.5\ndry 0.25\n", 0.70710678f, 0.5f, 0.5f},
+            {"polar-clap-state 2\nlevel_1 1\nlevel_2 0\ndry 1\n", 0.70710678f, 0.f, 1.f},
+            {"polar-clap-state 3\nlevel_1 1\nlevel_2 0.5\ndry 0.25\n", 1.f, 0.5f, 0.25f}};
+        for (const auto& c : levels) {
+            src = {c.text, strlen(c.text), 0};
+            if (!pl->loadState(&is)) { fail("level state load"); continue; }
+            if (std::fabs(pl->uiBase(polar_clap::P_LEVEL_1) - c.level1) > 1e-6f || std::fabs(pl->uiBase(polar_clap::P_LEVEL_2) - c.level2) > 1e-6f ||
+                std::fabs(pl->uiBase(polar_clap::P_DRY) - c.dry) > 1e-6f) fail("saved volumes must keep their level");
+        }
+        const char v4[] = "polar-clap-state 4\nlevel_1 1\n";
+        src = {v4, sizeof(v4) - 1, 0};
+        if (pl->loadState(&is)) fail("a newer state version must be refused");
+        // What this build saves, it loads back unchanged (no second conversion).
+        pl->uiSetValue(polar_clap::P_LEVEL_1, 0.3f);
+        std::string saved;
+        clap_ostream_t os{}; os.ctx = &saved;
+        os.write = [](const clap_ostream_t* st, const void* buf, uint64_t size) -> int64_t {
+            static_cast<std::string*>(st->ctx)->append(static_cast<const char*>(buf), (size_t)size);
+            return (int64_t)size;
+        };
+        if (!pl->saveState(&os)) fail("state save");
+        pl->uiSetValue(polar_clap::P_LEVEL_1, 0.9f);
+        src = {saved.data(), saved.size(), 0};
+        if (!pl->loadState(&is) || pl->uiBase(polar_clap::P_LEVEL_1) != 0.3f) fail("state round trip of a volume");
         cp->deactivate(cp);
         cp->destroy(cp);
         printf("keyboard / pitch wheel / state v1: ok\n");

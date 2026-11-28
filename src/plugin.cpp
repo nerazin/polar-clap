@@ -16,7 +16,7 @@ namespace polar_clap {
 
 static constexpr uint32_t kBlockSize = 64;      // engine contract
 static constexpr const char kStateMagic[] = "polar-clap-state";
-static constexpr uint32_t kStateVersion = 2;  // 1: 0.3.x units, migrated on load
+static constexpr uint32_t kStateVersion = 3;  // 1: 0.3.x units, 2: linear volumes; both migrated on load
 
 // ---------------------------------------------------------------- lifecycle
 
@@ -376,7 +376,7 @@ bool PolarPlugin::loadState(const clap_istream_t* s) {
     unsigned version = 0;
     if (sscanf(cursor, "%63s %u", magic, &version) != 2) return false;
     if (strcmp(magic, kStateMagic) != 0) return false;
-    if (version != kStateVersion && version != 1) return false;
+    if (version < 1 || version > kStateVersion) return false;
     cursor = strchr(cursor, '\n');
     if (!cursor) return false;
     ++cursor;
@@ -386,7 +386,9 @@ bool PolarPlugin::loadState(const clap_istream_t* s) {
         if (sscanf(cursor, "%63s %lf", name, &value) != 2) break;
         for (int i = 0; i < PARAM_COUNT; ++i) {
             if (!strcmp(name, kParams[i].engine_name)) {
-                const float v = version == 1 ? migrateStateV1((uint32_t)i, (float)value) : (float)value;
+                float v = (float)value;
+                if (version < 2) v = migrateStateV1((uint32_t)i, v);
+                if (version < 3) v = migrateStateV2((uint32_t)i, v);
                 base_[i].store(clampToParam(kParams[i], v), std::memory_order_relaxed);
                 touched[i] = true;
                 break;

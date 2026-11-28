@@ -306,4 +306,12 @@ float migrateStateV1(uint32_t index, float value) {
     return clampToParam(d, (float)v);
 }
 
+float migrateStateV2(uint32_t index, float value) {
+    switch (index) {
+        case P_LEVEL_1: case P_LEVEL_2: return std::sqrt(std::fmax(0.0f, value) / 2.0f);  // gain 2k^2, was k
+        case P_DRY: return std::sqrt(std::fmax(0.0f, value));                             // gain k^2, was k
+        default: return value;
+    }
+}
+
 } // namespace polar_clap

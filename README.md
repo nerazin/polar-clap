@@ -102,6 +102,14 @@ the original panel's labels. 0.4 turns LFO Rate, LFO Sync Rate (was Division),
 LFO Wave and A/D/S/R into the original's knobs; projects saved by 0.3 are
 converted on load, automation of those parameters is not.
 
+The three Volume knobs follow the original's curve: gain 2·knob², then the linear
+pan (×0.5 per side at centre). So 100 % at centre is 0 dB for a shifter and for Dry,
+50 % is −12 dB, and a shifter panned hard to one side reaches +6 dB there. Earlier
+builds used the knob position as the gain, which left shifters 6 dB below Dry.
+Projects saved by them load at the same levels (an old 100 % shifter becomes
+70.7 %); automation and modulation amounts of the volumes are not converted.
+Projects saved by this build do not load in earlier ones.
+
 | GUI section | Control (host name) | Range / values |
 | --- | --- | --- |
 | Algorithm | Slow · Med · Fast (FFT Speed) | FFT window 42.7 / 21.3 / 10.7 ms; Smooth and Classic only |
@@ -200,10 +208,11 @@ to this engine. Comparisons are bitwise; "differ" counts any changed bit.
 | LFO (`CLFOModule`), every wave incl. random and smooth random, free and tempo-synced, transport stopped and playing, 44.1/48/96 kHz, every state word compared | 12 × 500,000 ticks, 0 differ |
 | Envelope (`CADSRModule`), random knobs and gates (button, MIDI 1.01, both), all 64 samples and the state every block | 12 × 500,000 blocks, 0 differ |
 | Bundled binary64 `exp` (the envelope's coefficients) | 20 M inputs, 0 differ |
-| Harness can fail: a 1-ulp change in one constant | caught in block 0–1 (FFT cores); each of 10 LFO/envelope constants caught |
+| Volume curve and pan products, the original's own mapper, 1 − x and multiply nodes | 2,001,001 inputs, 0 differ |
+| Harness can fail: a 1-ulp change in one constant | caught in block 0–1 (FFT cores); each of 10 LFO/envelope constants and the volume curve caught |
 | `polar_golden_test`: the original's math, LFO and envelope (hashes taken by running the original) and tables, no binary needed | pass (planted 1-ulp `expf` and LFO changes fail it) |
 | `polar_clap_test`: plugin through the CLAP ABI vs the engine in exact 64-frame blocks, random buffer sizes, events, modulation, 30 s soak | bit-identical |
-| `polar_whitebox_test`: gestures, event ids, modulation routing, host tempo, key priority, notes and bend through the plugin, keyboard pitch and wheel on both shifters, 0.3 state conversion, text formats | pass |
+| `polar_whitebox_test`: gestures, event ids, modulation routing, host tempo, key priority, notes and bend through the plugin, keyboard pitch and wheel on both shifters, volume law, conversion of older states, text formats | pass |
 | All tests with `-fsanitize=address,undefined`, and as an Intel build under Rosetta | pass |
 
 Why the math matters: the original carries its own (newlib fdlibm) math library.
@@ -222,9 +231,10 @@ used its own routines.
   or the arithmetic. A different but correct float FFT in the original's own code
   changes Classic's period choices within seconds and Smooth by −50 … −72 dBFS,
   so sample identity with real Reason output is not established.
-- Granular Loop/Rev Loop, the filters, feedback clipper, delays, pan, dry path and
-  the whole engine graph were recovered from the disassembly and tested against
-  references, not executed against the original.
+- Granular Loop/Rev Loop, the filters, feedback clipper, delays, dry path and the
+  whole engine graph (how the volume and pan nodes connect included) were recovered
+  from the disassembly and tested against references, not executed against the
+  original. The original's Dry Pan and Auto Pan are not implemented; Dry stays at centre.
 - The key handling (priority, legato, note value) and the wiring of wheel, keyboard
   pitch and filter tracking were read from the disassembly and unit-tested, not
   executed against the original. Public units and defaults are authored.

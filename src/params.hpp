@@ -127,7 +127,10 @@ bool formatValue(const ParamDesc& d, double v, char* out, size_t cap);
 bool parseValue(const ParamDesc& d, const char* text, double* out);
 
 // State version 1 (0.3.x) stored LFO rate in Hz, division in cycles per beat, four LFO
-// waves and envelope times in seconds. Converts such a value to this version's units.
+// waves and envelope times in seconds. Converts such a value to version 2's units.
 float migrateStateV1(uint32_t index, float value);
+// State version 2 (and 1) stored Level 1, Level 2 and Dry as linear gains. Converts such a
+// value to the knob position that gives the same gain, so saved projects keep their levels.
+float migrateStateV2(uint32_t index, float value);
 
 } // namespace polar_clap
