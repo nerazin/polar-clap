@@ -37,12 +37,12 @@ bool PolarPlugin::init() {
 }
 
 PolarPlugin::~PolarPlugin() {
+    guiAlive->store(false);  // first: a press still open must not call the host from here
 #ifdef __APPLE__
     // Safety net: the host must destroy the GUI before the plugin, but never
     // let a live Cocoa controller outlive the C++ object it points at.
     gui::destroy(*this);
 #endif
-    guiAlive->store(false);
 }
 
 void PolarPlugin::activateMain(double sampleRate) {

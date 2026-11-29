@@ -89,5 +89,12 @@ if(BUILD_TESTING)
         target_include_directories(polar_gui_snapshot PRIVATE ${TEST_INCLUDES})
         target_compile_options(polar_gui_snapshot PRIVATE -O2 ${KNOWN_FLOAT_FLAGS})
         target_link_libraries(polar_gui_snapshot PRIVATE "-framework Cocoa")
+
+        # drives the controls with simulated mouse events, without showing a window
+        add_executable(polar_gui_test tests/gui_test.mm src/plugin.cpp src/params.cpp src/entry.cpp src/gui/polar_gui.mm)
+        target_include_directories(polar_gui_test PRIVATE ${TEST_INCLUDES})
+        target_compile_options(polar_gui_test PRIVATE -O2 -Wall -Wextra ${KNOWN_FLOAT_FLAGS})
+        target_link_libraries(polar_gui_test PRIVATE "-framework Cocoa")
+        add_test(NAME gui COMMAND polar_gui_test)
     endif()
 endif()

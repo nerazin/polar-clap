@@ -98,6 +98,7 @@ enum ControlStyle { kKnob, kBigKnob, kDepthKnob, kSlider, kLed, kRadio, kSegment
 - (id)initWithIndex:(uint32_t)index plugin:(PolarPlugin*)plugin frame:(NSRect)frame
               style:(ControlStyle)style label:(NSString*)label;
 - (void)refreshFromPlugin;
+- (void)endDrag;
 @end
 
 @implementation PolarControl
@@ -156,8 +157,14 @@ enum ControlStyle { kKnob, kBigKnob, kDepthKnob, kSlider, kLed, kRadio, kSegment
     const float v = (float)[self quantize:raw];
     if (v != mPlugin->uiBase(mIndex)) mPlugin->uiSetValue(mIndex, v);
     mShownBase = mPlugin->uiBase(mIndex);
-    mShownValue = mShownBase + mPlugin->uiMod(mIndex);
+    mShownValue = (float)[self quantize:mShownBase + mPlugin->uiMod(mIndex)];
     [self setNeedsDisplay:YES];
+}
+// Release, or the window going away during a press: the gesture ends once.
+- (void)endDrag {
+    if (!mDragging) return;
+    mDragging = NO;
+    if ([self alive]) mPlugin->uiEndGesture(mIndex);
 }
 - (void)tap:(double)raw {
     if (![self alive]) return;
@@ -167,22 +174,28 @@ enum ControlStyle { kKnob, kBigKnob, kDepthKnob, kSlider, kLed, kRadio, kSegment
 }
 
 - (BOOL)isContinuous { return mStyle == kKnob || mStyle == kBigKnob || mStyle == kDepthKnob || mStyle == kSlider; }
+- (BOOL)isOptions { return mStyle == kRadio || mStyle == kSegments; }
+
+// A press on a block of options selects whichever one the pointer is on as it slides; off the
+// block the last one stays.
+- (void)selectOptionAt:(NSEvent*)event {
+    const NSPoint p = [self convertPoint:[event locationInWindow] fromView:nil];
+    const NSRect b = [self bounds];
+    if (!NSPointInRect(p, b)) return;
+    const pc::ParamDesc& d = kParams[mIndex];
+    const int n = (int)(d.max - d.min) + 1;
+    const int k = mStyle == kRadio ? (int)(p.y / (b.size.height / n)) : (int)(p.x / (b.size.width / n));
+    [self setDuringGesture:d.min + k];
+}
 
 - (void)mouseDown:(NSEvent*)event {
     if (![self alive]) return;
+    [self endDrag];  // a release that never arrived
     const pc::ParamDesc& d = kParams[mIndex];
     if (mStyle == kResetButton) { mPlugin->uiTriggerReset(); mShownValue = 1; [self setNeedsDisplay:YES]; return; }
     if (mStyle == kLed || mStyle == kLockButton) { [self tap:mPlugin->uiBase(mIndex) >= 0.5f ? 0.0 : 1.0]; return; }
-    if (mStyle == kRadio || mStyle == kSegments) {
-        NSPoint p = [self convertPoint:[event locationInWindow] fromView:nil];
-        const int n = (int)(d.max - d.min) + 1;
-        NSRect b = [self bounds];
-        int k = mStyle == kRadio ? (int)(p.y / (b.size.height / n)) : (int)(p.x / (b.size.width / n));
-        k = std::max(0, std::min(n - 1, k));
-        [self tap:d.min + k];
-        return;
-    }
     mPlugin->uiBeginGesture(mIndex);
+    if ([self isOptions]) { mDragging = YES; [self selectOptionAt:event]; return; }
     if (event.clickCount >= 2) {  // double click: default value
         [self setDuringGesture:d.def];
         mPlugin->uiEndGesture(mIndex);
@@ -195,6 +208,7 @@ enum ControlStyle { kKnob, kBigKnob, kDepthKnob, kSlider, kLed, kRadio, kSegment
 
 - (void)mouseDragged:(NSEvent*)event {
     if (!mDragging) return;
+    if ([self isOptions]) { [self selectOptionAt:event]; return; }
     NSPoint loc = [event locationInWindow];
     const double dy = loc.y - mLastLocation.y;  // window coordinates: up is positive
     mLastLocation = loc;
@@ -208,9 +222,7 @@ enum ControlStyle { kKnob, kBigKnob, kDepthKnob, kSlider, kLed, kRadio, kSegment
 - (void)mouseUp:(NSEvent*)event {
     (void)event;
     if (mStyle == kResetButton) { mShownValue = 0; [self setNeedsDisplay:YES]; return; }
-    if (!mDragging) return;
-    mDragging = NO;
-    if ([self alive]) mPlugin->uiEndGesture(mIndex);
+    [self endDrag];
 }
 
 - (void)scrollWheel:(NSEvent*)event {
@@ -613,7 +625,10 @@ struct Section { NSRect r; NSString* title; };
     [parent addSubview:mPanel];
 }
 
-- (void)setVisible:(BOOL)visible { mPanel.hidden = !visible; }
+- (void)setVisible:(BOOL)visible {
+    mPanel.hidden = !visible;
+    if (!visible) for (PolarControl* c in mControls) [c endDrag];
+}
 
 - (void)tick:(id)sender {
     (void)sender;
@@ -631,6 +646,7 @@ struct Section { NSRect r; NSString* title; };
     [mRefresh release];
     mRefresh = nil;
     mScope = nil;
+    for (PolarControl* c in mControls) [c endDrag];
     [mPanel removeFromSuperview];
     [mControls release];
     mControls = nil;

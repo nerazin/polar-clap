@@ -173,6 +173,9 @@ The original device's keyboard input, ported from its note handling:
   gesture end, from `process()` while audio runs and from `flush()` otherwise,
   so Bitwig records automation and its own knobs follow. The GUI draws host
   modulation as a violet arc and dot (switches: a violet outline).
+- **Option blocks slide.** Press on FFT Speed, Algorithm, LFO Wave or Filter Mode and
+  move: the option under the pointer is selected at once, until you release. Off the
+  block the last one stays. The whole slide is one gesture.
 - **Tempo.** LFO Sync follows the host tempo; while the transport plays, the LFO
   reads the song position as the original reads Reason's, so it stays in phase
   with the bar.
@@ -213,6 +216,7 @@ to this engine. Comparisons are bitwise; "differ" counts any changed bit.
 | `polar_golden_test`: the original's math, LFO and envelope (hashes taken by running the original) and tables, no binary needed | pass (planted 1-ulp `expf` and LFO changes fail it) |
 | `polar_clap_test`: plugin through the CLAP ABI vs the engine in exact 64-frame blocks, random buffer sizes, events, modulation, 30 s soak | bit-identical |
 | `polar_whitebox_test`: gestures, event ids, modulation routing, host tempo, key priority, notes and bend through the plugin, keyboard pitch and wheel on both shifters, volume law, conversion of older states, text formats | pass |
+| `polar_gui_test` (macOS): simulated mouse events on the controls: option slides, gestures, modulation shown during a press, closing or hiding the window mid-press | pass |
 | All tests with `-fsanitize=address,undefined`, and as an Intel build under Rosetta | pass |
 
 Why the math matters: the original carries its own (newlib fdlibm) math library.
@@ -248,6 +252,7 @@ cmake --build build-test
 ./build-test/polar_golden_test
 ./build-test/polar_whitebox_test
 ./build-test/polar_clap_test build-test/PolarReconstruction.clap/Contents/MacOS/PolarReconstruction   # Linux: build-test/PolarReconstruction.clap
+./build-test/polar_gui_test                           # macOS: simulated mouse events
 ./build-test/polar_gui_snapshot panel.png modulated   # macOS: render the GUI to a PNG
 ```
 
@@ -274,6 +279,7 @@ tests/host_smoke.cpp    black-box host harness + bit-exact engine comparison
 tests/whitebox.cpp      C++-level unit tests
 tests/golden.cpp        the original's math, LFO, envelope and tables, pinned by hashes
 tests/golden_stimulus.hpp  the stimulus those hashes were taken over
+tests/gui_test.mm       drives the GUI with simulated mouse events (macOS)
 tests/gui_snapshot.mm   renders the GUI to a PNG
 cmake/Info.plist.in     bundle metadata
 ```
